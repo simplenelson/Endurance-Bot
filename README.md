@@ -32,6 +32,12 @@ recovery phases, workout recipes, baseline pace bands, and parts of the
 program narrative are currently implemented in code. This is a working
 single-program project, not a universal plan generator.
 
+> **Heads up:** the built-in plan was written for one specific athlete
+> (post-marathon recovery, then a half-marathon time trial) and has no
+> questionnaire. `build-plan` will generate *that* plan, not one for you.
+> Read [Before you start: make the plan yours](#before-you-start-make-the-plan-yours)
+> before approving or publishing anything.
+
 **No credentials or real athlete configuration are required in Git.** Your
 configuration, personal plan, Garmin sessions, and coaching database stay local.
 The [configuration example](config.example.toml) uses fictional athlete values.
@@ -91,6 +97,47 @@ interrupt operation.
 The scheduling scripts require Windows **Pacific Time (US & Canada)**. Python
 uses `America/Los_Angeles`, following daylight saving automatically. Changing
 only the TOML timezone does not change the PowerShell scheduling/window guards.
+
+## Before you start: make the plan yours
+
+`config.toml` holds your athlete numbers and safety ceilings, but the **shape of
+the training block is code**, written for the original author. Running
+`build-plan` without changing it produces the author's November 9, 2026 to
+January 24, 2027 plan, including their pace bands. Unless you are in that exact
+situation, do not approve or publish it unchanged.
+
+**Decide these first** (a coach, or your own judgment, should answer them; the
+software does not ask):
+
+| Question | Why it matters |
+|---|---|
+| Goal race/event, distance, and date | Sets the plan's end date, final workout, and taper |
+| Weeks available before the goal | The block is fixed-length; yours may need more or fewer weeks |
+| Current weekly mileage and recent peak | Sets mileage ceilings and the starting volume |
+| Running experience and recent races | Sets quality volume and baseline pace bands |
+| Days per week you can run, and long-run day | Sets running days and the Sunday long-run rule |
+| Recent injury or race (recovery needs) | Sets any initial recovery phase |
+| LTHR and max/resting HR | Sets easy/recovery HR bands |
+
+**Config only** (`config.toml`): `[athlete]` values, `marathon_date` (keep it
+consistent with the code below), `[limits]`, `[metrics]`, start time, timezone.
+
+**Code changes required to change the program itself:**
+
+| What | Where |
+|---|---|
+| Block start/end dates, recovery-phase end, conditional long-run dates | `START`, `END`, `RECOVERY_END`, `HM_LONG_RECIPES` in [training.py](endurance_agent/training.py) |
+| Week-by-week mileage and workout types | The weekly table inside `initial_plan` in [training.py](endurance_agent/training.py) |
+| Baseline pace bands (sec/mile) | `PACE_BANDS` in [training.py](endurance_agent/training.py) |
+| Date-specific freeze/protection windows | Hard-coded date checks in [training.py](endurance_agent/training.py) (search for `2026-12-14` and `2027-01-11`) |
+| Program narrative given to the AI agents | The `program` block in [app.py](endurance_agent/app.py) and the [agent instructions](.github/agents/) |
+| Tests that assert the dates above | [tests](tests/) |
+
+Update all of them together, run the tests, and review rendered prescriptions
+before approval. Wrong pace bands or dates are the most likely way to get a
+plan that is unsuitable for you. If you would rather have a guided setup that
+asks about your goal, experience, and plan length, open an issue; it is not
+built yet.
 
 ## Getting started
 
@@ -183,6 +230,10 @@ Confirm the notification in Discord and on your phone; enable channel push
 notifications and check Focus/Do Not Disturb settings.
 
 ### 5. Generate and review an unpublished draft
+
+**Stop first:** if you have not adapted the program as described in
+[Before you start](#before-you-start-make-the-plan-yours), the draft below is the
+original author's plan.
 
 For a fresh checkout without a plan:
 
