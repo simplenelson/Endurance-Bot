@@ -8,30 +8,20 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-MILE = 1609.344
-HALF_MARATHON_MILES = 21097.5 / MILE
-START = date(2026, 11, 9)
-END = date(2027, 1, 24)
-RECOVERY_END = date(2026, 11, 22)
-HM_LONG_RECIPES = {
-    "hm_long_intro": ("2026-12-27", 4, 1),
-    "hm_long_progression": ("2027-01-10", 5, 1.5),
-}
+from .program import LEGACY, MILE, Program, program_for
+
+# The built-in author program; other programs come from the [program] configuration table.
+HALF_MARATHON_MILES = LEGACY.goal_miles
+START = LEGACY.start
+END = LEGACY.end
+RECOVERY_END = LEGACY.recovery_end
+HM_LONG_RECIPES = LEGACY.hm_long
 QUALITY = {
     "reintro", "short_intervals", "half_mile_intervals", "mile_intervals",
     "short_tempo", "cruise_tempo", "continuous_tempo", "tuneup", "time_trial",
 } | HM_LONG_RECIPES.keys()
 TEMPLATES = QUALITY | {"easy", "recovery", "long", "rest", "bike"}
-PACE_BANDS = {
-    "reintro": (440, 460),
-    "short_intervals": (430, 450),
-    "half_mile_intervals": (440, 460),
-    "mile_intervals": (450, 465),
-    "short_tempo": (475, 490),
-    "cruise_tempo": (470, 485),
-    "continuous_tempo": (470, 485),
-    "tuneup": (440, 460),
-}
+PACE_BANDS = LEGACY.pace_bands
 PACE_FAMILIES = {
     template: "tempo" if "tempo" in template else "interval"
     for template in PACE_BANDS
@@ -55,7 +45,7 @@ class Workout:
     pace_offset_seconds: int = 0
 
     @classmethod
-    def parse(cls, raw: dict[str, Any]) -> Workout:
+    def parse(cls, raw: dict[str, Any], program: Program = LEGACY) -> Workout:
         required = {"id", "day", "template", "miles"}
         if not required <= set(raw) or set(raw) - required - {"pace_offset_seconds"}:
             raise ValueError("Workout requires id, day, template, miles; only pace_offset_seconds is optional")
@@ -69,10 +59,10 @@ class Workout:
         offset = raw.get("pace_offset_seconds", 0)
         if type(offset) is not int:
             raise ValueError("Pace offset must be integer seconds per mile")
-        if raw["template"] not in PACE_BANDS and offset:
+        if raw["template"] not in PACE_FAMILIES and offset:
             raise ValueError("Only paced quality templates accept a pace offset")
-        if raw["template"] in PACE_BANDS and not all(
-            180 <= seconds + offset <= 1800 for seconds in PACE_BANDS[raw["template"]]
+        if raw["template"] in PACE_FAMILIES and not all(
+            180 <= seconds + offset <= 1800 for seconds in program.pace_bands[raw["template"]]
         ):
             raise ValueError("Pace target outside supported 3:00-30:00 per mile range")
         return cls(**raw)
@@ -100,25 +90,26 @@ class Workout:
         }
 
 
-def pace_label(w: Workout) -> str:
+def pace_label(w: Workout, program: Program = LEGACY) -> str:
     if w.template in HM_LONG_RECIPES:
         return "conditional HM effort; otherwise easy"
-    if w.template not in PACE_BANDS:
+    if w.template not in PACE_FAMILIES:
         return "self-paced" if w.template == "time_trial" else "HR/effort-based"
     return "-".join(
         f"{seconds // 60}:{seconds % 60:02d}"
-        for base in PACE_BANDS[w.template]
+        for base in program.pace_bands[w.template]
         for seconds in [base + w.pace_offset_seconds]
     ) + "/mi"
 
 
 def faster_pace(old: Workout, new: Workout) -> bool:
     baseline = old.pace_offset_seconds if PACE_FAMILIES.get(old.template) == PACE_FAMILIES.get(new.template) else 0
-    return new.template in PACE_BANDS and new.pace_offset_seconds < baseline
+    return new.template in PACE_FAMILIES and new.pace_offset_seconds < baseline
 
 
 def render(w: Workout, config: dict[str, Any]) -> str:
-    Workout.parse(asdict(w))
+    program = program_for(config)
+    Workout.parse(asdict(w), program)
     lt = config["athlete"]["lthr_bpm"]
     # Broaden the practical easy band downward without raising its LTHR-based ceiling.
     recovery_low, recovery_high = math.ceil(.75 * lt), math.floor(.849 * lt)
@@ -146,7 +137,9 @@ def render(w: Workout, config: dict[str, Any]) -> str:
         return f"{guidance}\n\n- {w.miles:g}mi {target}\n"
 
     if w.template in HM_LONG_RECIPES:
-        _, warmup, block = HM_LONG_RECIPES[w.template]
+        if w.template not in program.hm_long:
+            raise ValueError("Conditional HM long runs are not part of this program")
+        _, warmup, block = program.hm_long[w.template]
         cooldown = w.miles - warmup - 2 * block - 1
         if cooldown < .4:
             raise ValueError(f"{w.template} needs at least 0.4 mi cooldown")
@@ -173,7 +166,7 @@ def render(w: Workout, config: dict[str, Any]) -> str:
             f"- Cool Down {cooldown:g}mi {easy}", "",
         ])
 
-    pace = pace_label(w) + " Pace"
+    pace = pace_label(w, program) + " Pace"
     recipes: dict[str, tuple[float, list[tuple[float, str]]]] = {
         "reintro": (1.5, [(0.125, pace), (0.125, recovery)] * 6),
         "short_intervals": (1.5, [(0.25, pace), (0.25, recovery)] * 6),
@@ -188,21 +181,14 @@ def render(w: Workout, config: dict[str, Any]) -> str:
         ),
         "continuous_tempo": (1.5, [(3, pace)]),
         "tuneup": (1.5, [(0.125, pace), (0.125, recovery)] * 4),
-        "time_trial": (0.5, [(HALF_MARATHON_MILES, "")]),
+        "time_trial": (0.5, [(program.goal_miles, "")]),
     }
     warmup, steps = recipes[w.template]
     cooldown = round(w.miles - warmup - sum(d for d, _ in steps), 6)
     if cooldown < (.3 if w.template == "time_trial" else .4):
         raise ValueError(f"{w.template} needs at least 0.4 mi cooldown")
     intro = (
-        "Solo half-marathon time trial: self-paced, no imposed pace target. "
-        "Start conservatively, settle by feel, then assess after halfway. "
-        "21.0975 km (13.109379 mi) test plus 0.5 mi warm-up and remaining cool-down."
-        if w.template == "time_trial" else
-        "Controlled quality, not an all-out test. Tempo RPE 6-7/10; intervals 7-8/10. "
-        "Do not chase pace uphill. Threshold estimate and performance evidence differ; "
-        "These targets were made 15 sec/mi faster at the athlete's request, not from "
-        "new fitness evidence. They are provisional prescriptions, not measured physiological zones."
+        program.time_trial_intro if w.template == "time_trial" else program.quality_intro
     )
     if w.pace_offset_seconds:
         intro += (
@@ -223,6 +209,7 @@ def validate_plan(
     manual_starts: dict[str, str] | None = None,
 ) -> None:
     limits = config["limits"]
+    program = program_for(config)
     manual_starts = manual_starts or {}
     if len({w.id for w in plan}) != len(plan):
         raise ValueError("Duplicate workout IDs")
@@ -230,32 +217,33 @@ def validate_plan(
     seen: set[str] = set()
     quality: list[datetime] = []
     for w in plan:
-        Workout.parse(asdict(w))
+        Workout.parse(asdict(w), program)
         day = date.fromisoformat(w.day)
         manual = w.id in manual_starts
-        if not manual and not START <= day <= END:
+        if not manual and not program.start <= day <= program.end:
             raise ValueError("Workout outside approved training block")
         render(w, config)
         if w.template in {"bike", "rest"}:
             if w.miles != 0:
                 raise ValueError("Bike/rest must have zero running miles")
             continue
-        if w.miles <= 0 or w.miles > limits["long_run_miles"]:
+        long_cap_exempt = w.template == "time_trial" and program.race_exempt_from_long_cap
+        if w.miles <= 0 or (w.miles > limits["long_run_miles"] and not long_cap_exempt):
             raise ValueError("Invalid running distance or long-run ceiling exceeded")
         if w.day in seen:
             raise ValueError("Running doubles are not allowed")
         seen.add(w.day)
         if day.weekday() < 5 and w.miles > limits["weekday_miles"]:
             raise ValueError("Weekday distance ceiling exceeded")
-        if w.template in HM_LONG_RECIPES and w.day != HM_LONG_RECIPES[w.template][0]:
+        if w.template in HM_LONG_RECIPES and w.day != program.hm_long.get(w.template, (None,))[0]:
             raise ValueError("Conditional quality requires its approved HM long-run date")
         if not manual and w.template in {"long", *HM_LONG_RECIPES} and day.weekday() != 6:
             raise ValueError("Long runs must be on Sunday")
-        if w.template == "time_trial" and day != END:
-            raise ValueError("Time trial must remain on January 24")
+        if w.template == "time_trial" and day != program.end:
+            raise ValueError(f"Time trial must remain on {program.end:%B} {program.end.day}")
         if w.quality:
-            if day <= RECOVERY_END:
-                raise ValueError("No quality during initial post-marathon recovery")
+            if day <= program.recovery_end:
+                raise ValueError(f"No quality during initial {program.recovery_label}")
             if w.template not in {"time_trial", *HM_LONG_RECIPES}:
                 if not manual and day.weekday() not in (2, 4):
                     raise ValueError("Quality sessions must be Wednesday or Friday")
@@ -284,14 +272,15 @@ def apply_changes(
     manual_starts: dict[str, str] | None = None,
 ) -> list[Workout]:
     updated = {w.id: w for w in plan}
+    program = program_for(config)
     seen = set()
     for change in changes:
-        candidate = Workout.parse(change)
+        candidate = Workout.parse(change, program)
         if candidate.id in seen or candidate.id not in updated:
             raise ValueError("Duplicate or unknown change ID")
         seen.add(candidate.id)
         old = updated[candidate.id]
-        if "pace_offset_seconds" not in change and candidate.template in PACE_BANDS:
+        if "pace_offset_seconds" not in change and candidate.template in PACE_FAMILIES:
             candidate = replace(candidate, pace_offset_seconds=old.pace_offset_seconds)
         if old.id in protected:
             raise ValueError("Manually edited/completed workout cannot be changed")
@@ -342,9 +331,7 @@ def apply_changes(
     for w in result:
         old = next(original for original in plan if original.id == w.id)
         guarded = (
-            w.day >= "2027-01-11" or old.day >= "2027-01-11" or
-            "2026-12-14" <= w.day <= "2026-12-20" or
-            "2026-12-14" <= old.day <= "2026-12-20"
+            program.frozen(w.day) or program.frozen(old.day)
         )
         if guarded and w != old and (
             w.miles > old.miles or (w.quality and w.template != old.template) or faster_pace(old, w)
@@ -357,12 +344,13 @@ def apply_changes(
 def validate_pace_adaptation(
     plan: list[Workout], candidate: list[Workout], activities: dict[str, Any],
     evidence: dict[str, list[str]], history: dict[str, Any], now: datetime,
+    program: Program = LEGACY,
 ) -> dict[str, Any]:
     previous = {w.id: w for w in plan}
     families = {PACE_FAMILIES[w.template] for w in candidate if faster_pace(previous[w.id], w)}
     if not families:
         return history
-    if now.date() <= RECOVERY_END or now.date() >= date(2027, 1, 11) or date(2026, 12, 14) <= now.date() <= date(2026, 12, 20):
+    if now.date() <= program.recovery_end or program.frozen(now.date().isoformat()):
         raise ValueError("No faster pace reviews during recovery, deload, or taper")
     updated = dict(history)
     for family in families:

@@ -1,0 +1,23 @@
+{
+  "goal": "half",
+  "start_date": "2027-01-04",
+  "goal_date": "2027-03-21",
+  "experience_years": 3,
+  "current_weekly_miles": 25,
+  "recent_peak_weekly_miles": 30,
+  "longest_recent_run_miles": 9,
+  "runs_per_week": 5,
+  "recovery_weeks": 0,
+  "race_distance": "10k",
+  "race_time": "50:00",
+  "race_date": "2026-11-22",
+  "age": 35,
+  "max_hr": 188,
+  "resting_hr": 55,
+  "lthr_bpm": 165,
+  "trimp_model": "hrr_minutes",
+  "timezone": "America/Los_Angeles",
+  "start_time": "07:00:00",
+  "weekly_miles": 33,
+  "long_run_miles": 12
+}

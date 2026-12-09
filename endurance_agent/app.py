@@ -24,8 +24,10 @@ from .metrics import (
     validate_metrics_config,
 )
 from .presentation import format_analysis, format_coach
+from .planner import plan_for
+from .program import program_for
 from .training import (
-    END, MILE, PACE_FAMILIES, PACE_REVIEW_DAYS, PACE_STEP_SECONDS, QUALITY, START,
+    HM_LONG_RECIPES, MILE, PACE_FAMILIES, PACE_REVIEW_DAYS, PACE_STEP_SECONDS, QUALITY,
     TEMPLATES, Workout, apply_changes, digest, initial_plan, pace_label, render,
     validate_pace_adaptation, validate_plan, validate_remaining_load,
 )
@@ -62,6 +64,11 @@ def load_config(root: Path) -> dict[str, Any]:
                 config[key].update(value)
             else:
                 config[key] = value
+    check_config(config)
+    return config
+
+
+def check_config(config: dict[str, Any]) -> None:
     ZoneInfo(config["timezone"])
     datetime.fromisoformat(f"2026-01-01T{config['start_time']}")
     if not 100 <= config["athlete"]["lthr_bpm"] <= 220:
@@ -73,22 +80,23 @@ def load_config(root: Path) -> dict[str, Any]:
         if type(config[key]) is not int or config[key] <= 0:
             raise ValueError(f"{key} must be a positive integer")
     validate_metrics_config(config)
-    return config
+    program_for(config)
 
 
 def read_plan(root: Path, config: dict[str, Any]) -> tuple[dict[str, Any], list[Workout]]:
     raw = json.loads((root / config["plan_file"]).read_text(encoding="utf-8"))
     if raw.get("schema_version") != 1:
         raise ValueError("Unsupported training plan version")
-    plan = [Workout.parse(w) for w in raw["workouts"]]
+    plan = [Workout.parse(w, program_for(config)) for w in raw["workouts"]]
     validate_plan(plan, config)
     return raw, plan
 
 
 def approval_hash(raw: dict[str, Any], config: dict[str, Any]) -> str:
+    program = program_for(config)
     return digest({
         "plan": raw, "configuration": config,
-        "prescriptions": [Workout.parse(w).payload(config) for w in raw["workouts"]],
+        "prescriptions": [Workout.parse(w, program).payload(config) for w in raw["workouts"]],
     })
 
 
@@ -97,8 +105,9 @@ def require_approval(store: Store, raw: dict[str, Any], config: dict[str, Any]) 
         raise ValueError("Plan/configuration is not approved. Review plan, then explicitly approve its current hash.")
 
 
-def current_plan(store: Store, draft: list[Workout]) -> list[Workout]:
-    return [Workout.parse(w) for w in store.get("current_plan", [asdict(w) for w in draft])]
+def current_plan(store: Store, draft: list[Workout], config: dict[str, Any] | None = None) -> list[Workout]:
+    program = program_for(config)
+    return [Workout.parse(w, program) for w in store.get("current_plan", [asdict(w) for w in draft])]
 
 
 def summarize_training(activities: dict[str, Any], today: date) -> dict[str, Any]:
@@ -171,27 +180,14 @@ def build_context(
         ),
         key=lambda a: a["summary"]["start_time"], reverse=True,
     )
+    program = program_for(config)
+    examples: dict[str, Workout] = {}
+    for source in (plan_for(config), initial_plan()):
+        for w in source:
+            examples.setdefault(w.template, w)
     return {
         "as_of": now.isoformat(),
-        "program": {
-            "purpose": "Running-focused preparation for a best-effort, mostly-flat solo half-marathon time trial.",
-            "start": START.isoformat(), "goal_date": END.isoformat(),
-            "goal_distance_km": 21.0975, "goal_time": "No fixed time target; assess sustainable performance.",
-            "recovery": "Conservative return after Chicago and November 1 NYC marathons; no quality November 9-22.",
-            "priorities": "Recovery, sustainable consistency, mostly easy running, then controlled quality and taper.",
-            "schedule": "Sunday long runs; normally Wednesday/Friday quality, but Dec 27 and Jan 10 conditional HM long runs replace Friday quality. Preserve manual calendar edits.",
-            "hm_long_runs": (
-                "Dec 27: 12 mi with optional 2 x 1 mi current HM effort; Jan 10: 14 mi with "
-                "optional 2 x 1.5 mi only after tolerating December's blocks and recovery. "
-                "Both count as quality; Friday stays easy and weekly mileage is unchanged. "
-                "Default entirely easy unless a near-date review supports recovery and consistent "
-                "easy running without reported pain/persistent fatigue; missing evidence is not "
-                "clearance. Review these sessions as they approach and replace with long/easy/rest "
-                "when uncertain. No goal/tempo-derived numeric pace or automatic HM pace offsets."
-            ),
-            "cycling": "Optional easy FTP-based maintenance, additional load rather than recovery credit; no swimming.",
-            "pace_revision": "Quality targets made 15 sec/mi faster at athlete request, not new measured fitness evidence.",
-        },
+        "program": dict(program.context),
         "athlete": config["athlete"], "limits": config["limits"],
         "subjective_checkins": "Unavailable: no inference of pain, illness, or clearance is possible.",
         "training": summarize_training(activities, now.date()),
@@ -202,7 +198,7 @@ def build_context(
         "recovery_coverage": recovery_coverage(recovery, now.date()),
         "plan": [asdict(w) for w in plan if w.day >= now.date().isoformat()],
         "baseline_plan": [
-            asdict(w) for w in (baseline_plan if baseline_plan is not None else initial_plan())
+            asdict(w) for w in (baseline_plan if baseline_plan is not None else plan_for(config))
         ],
         "volume_policy": {
             "default": "Hold existing easy mileage. Missing evidence blocks increases/intensity, not automatic volume cuts.",
@@ -234,16 +230,21 @@ def build_context(
                 "note": "All step distances count toward the total. If reducing quality, choose easy/rest or retain enough distance for this recipe.",
             }
             for template in sorted(TEMPLATES)
-            for example in [next(w for w in initial_plan() if w.template == template)]
+            if template in examples and (template not in HM_LONG_RECIPES or template in program.hm_long)
+            for example in [examples[template]]
         },
         "pace_adaptation": {
             "offset_units": "Integer seconds per mile relative to each recipe's approved baseline; negative is faster, positive slower, zero baseline.",
             "max_faster_step_seconds": PACE_STEP_SECONDS,
             "days_between_faster_family_revisions": PACE_REVIEW_DAYS,
             "families": PACE_FAMILIES,
-            "current_targets": {w.id: pace_label(w) for w in plan if w.template in PACE_FAMILIES and w.day >= now.date().isoformat()},
+            "current_targets": {w.id: pace_label(w, program) for w in plan if w.template in PACE_FAMILIES and w.day >= now.date().isoformat()},
             "evidence": "For faster paces cite at least two comparable detailed running activity IDs on different days in the last 28 days; later revisions need a new effort after the previous revision.",
-            "scope": "Paced quality work steps only. Ordinary easy/recovery/long runs and warm-up/cool-down remain HR-based. Conditional HM long-run blocks are effort-based, accept no pace offsets, and default to easy without a supporting near-date review; time trial remains self-paced. Never change LTHR.",
+            "scope": (
+                "Paced quality work steps only. Ordinary easy/recovery/long runs and warm-up/cool-down remain HR-based. Conditional HM long-run blocks are effort-based, accept no pace offsets, and default to easy without a supporting near-date review; time trial remains self-paced. Never change LTHR."
+                if program.hm_long else
+                "Paced quality work steps only. Ordinary easy/recovery/long runs and warm-up/cool-down remain HR-based. The goal race or time trial remains self-paced. Never change LTHR."
+            ),
             "policy": "No faster paces during recovery/deload/taper, within the next 24 hours, with caution/insufficient recovery, or combined with a mileage increase in that workout. Batch eligible workouts of a family in one revision; holding/slowing does not require the faster-pace cooldown.",
         },
         "sources": SOURCES,
@@ -271,9 +272,10 @@ def add_user_context(store: Store, context: dict[str, Any], now: datetime) -> No
     context["metrics_evidence_last_refreshed"] = store.get("last_metrics_refresh")
 
 
-def notify_applied_revision(store: Store, now: datetime) -> None:
+def notify_applied_revision(store: Store, now: datetime, config: dict[str, Any] | None = None) -> None:
     pending = store.get("pending_revision")
     if pending:
+        program = program_for(config)
         store.enqueue(
             f"applied-{digest(pending)}",
             format_coach(pending, "Applied plan changes") + "\n\n**Updated sessions**\n" +
@@ -282,7 +284,7 @@ def notify_applied_revision(store: Store, now: datetime) -> None:
                 + (
                     pending["previous_paces"][w["id"]] + " -> "
                     if w["id"] in pending.get("previous_paces", {}) else ""
-                ) + pace_label(Workout.parse(w)) + f" (`{w['id']}`)"
+                ) + pace_label(Workout.parse(w, program), program) + f" (`{w['id']}`)"
                 for w in pending["changes"]
             ), now, urgent=any(w["template"] == "rest" for w in pending["changes"]),
             reaction=pending.get("reaction", "support"),
@@ -351,15 +353,16 @@ def poll(
             "Some Garmin recovery metrics are unavailable. Analysis will show gaps; "
             "missing data is not a sign of good recovery.", now,
         )
-    plan = current_plan(store, draft)
-    client = Intervals()
+    program = program_for(config)
+    plan = current_plan(store, draft, config)
+    client = Intervals(program.calendar_window)
     # Only replay pending writes; ordinary manual moves must reach the coach first.
     pending = store.get("pending_revision")
     plan, protected, manual_starts, calendar_safe = sync_calendar(
         store, client, plan, config, now, published and bool(pending),
     )
     if published and pending:
-        notify_applied_revision(store, now)
+        notify_applied_revision(store, now, config)
     store.put("current_plan", [asdict(w) for w in plan])
     for w in plan:
         if any(
@@ -445,7 +448,7 @@ def poll(
                 )
                 pace_history = validate_pace_adaptation(
                     plan, candidate, activities, coach.get("pace_evidence", {}),
-                    store.get("pace_history", {}), now,
+                    store.get("pace_history", {}), now, program,
                 )
                 validate_remaining_load(candidate, activities, config, now)
             except ValueError as exc:
@@ -467,11 +470,11 @@ def poll(
                             )
                         ) else "steady",
                         "changes": [asdict(w) for w in candidate if w.id in {change["id"] for change in coach["changes"]}],
-                        "previous_paces": {w.id: pace_label(w) for w in plan if w.id in {change["id"] for change in coach["changes"]}},
+                        "previous_paces": {w.id: pace_label(w, program) for w in plan if w.id in {change["id"] for change in coach["changes"]}},
                     },
                 })
                 sync_calendar(store, client, candidate, config, now, True)
-                notify_applied_revision(store, now)
+                notify_applied_revision(store, now, config)
                 plan = candidate
             else:
                 store.enqueue(
@@ -496,7 +499,7 @@ def poll(
             + "\n\n" + format_analysis(latest_analysis[0] if latest_analysis else {}, "Latest workout")
             + "\n\n**Tomorrow**\n" + (
                 "\n".join(
-                    f"- **{w.template.replace('_', ' ').title()}:** {w.miles:g} mi" + (f" | {pace_label(w)}" if w.template in PACE_FAMILIES else "")
+                    f"- **{w.template.replace('_', ' ').title()}:** {w.miles:g} mi" + (f" | {pace_label(w, program)}" if w.template in PACE_FAMILIES else "")
                     if w.running else "- Optional easy cycling" for w in upcoming
                 )
                 or "- Rest"
@@ -520,6 +523,8 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("build-plan", "plan", "doctor", "poll", "publish", "test-notification", "status"):
         commands.add_parser(name)
+    init = commands.add_parser("init", help="Guided setup: write config.toml for your own goal and plan")
+    init.add_argument("--answers", type=Path, help="JSON file of answers for non-interactive setup")
     approve = commands.add_parser("approve-plan")
     approve.add_argument("--sha256", required=True)
     args = parser.parse_args(argv)
@@ -528,14 +533,22 @@ def main(argv: list[str] | None = None) -> int:
     config = None
     now = None
     try:
+        if args.command == "init":
+            from .onboarding import run_init
+            return run_init(root, answers_file=args.answers)
         config = load_config(root)
         now = datetime.now(ZoneInfo(config["timezone"]))
         state = root / config["state_directory"]
+        program = program_for(config)
         if args.command == "doctor":
             print(f"Python: {sys.version.split()[0]}; Copilot command available: {bool(shutil.which(config['copilot_command']))}")
             print("Garmin tokens present:", Path(os.path.expanduser(os.environ.get("GARMINTOKENS", "~/.garminconnect"))).exists())
             for key in ("INTERVALS_ATHLETE_ID", "INTERVALS_API_KEY", "DISCORD_WEBHOOK_URL"):
                 print(f"{key} configured: {bool(os.environ.get(key))}")
+            print(
+                f"Program: {program.goal_label}, {program.start} to {program.end}"
+                + (" (built-in author program; run init for your own)" if program.legacy else " (from [program])")
+            )
             print("This is an offline check, not proof of authentication or successful syncing.")
             return 0
         with process_lock(state / "runner.lock"):
@@ -544,11 +557,16 @@ def main(argv: list[str] | None = None) -> int:
                 path = root / config["plan_file"]
                 if path.exists():
                     raise ValueError("Draft already exists; refusing to overwrite it")
-                plan = initial_plan()
+                if program.legacy:
+                    print(
+                        "NOTE: no [program] in config.toml, so this is the built-in author-specific plan. "
+                        "Run `init` first to build one for your own goal.", file=sys.stderr,
+                    )
+                plan = plan_for(config)
                 validate_plan(plan, config)
                 raw = {
                     "schema_version": 1, "status": "DRAFT_NOT_APPROVED",
-                    "start": START.isoformat(), "end": END.isoformat(),
+                    "start": program.start.isoformat(), "end": program.end.isoformat(),
                     "sources": SOURCES, "workouts": [asdict(w) for w in plan],
                 }
                 path.write_text(json.dumps(raw, indent=2) + "\n", encoding="utf-8")
@@ -574,8 +592,8 @@ def main(argv: list[str] | None = None) -> int:
             raw, plan = read_plan(root, config)
             sha = approval_hash(raw, config)
             if args.command == "plan":
-                for week in range(11):
-                    begin = START + timedelta(days=7 * week)
+                for week in range(program.weeks):
+                    begin = program.start + timedelta(days=7 * week)
                     end = begin + timedelta(days=6)
                     runs = [w for w in plan if w.running and begin.isoformat() <= w.day <= end.isoformat()]
                     print(f"{begin} - {end}: {sum(w.miles for w in runs):g} mi, "
@@ -591,9 +609,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             if args.command == "publish":
                 require_approval(store, raw, config)
-                desired = current_plan(store, plan) if store.get("published") else plan
+                desired = current_plan(store, plan, config) if store.get("published") else plan
                 store.put("current_plan", [asdict(w) for w in desired])
-                sync_calendar(store, Intervals(), desired, config, now, True)
+                sync_calendar(store, Intervals(program.calendar_window), desired, config, now, True)
                 store.put("published", True)
                 store.enqueue(
                     f"initial-published-{sha}",

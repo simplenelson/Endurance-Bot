@@ -28,14 +28,16 @@ proof of fitness. Account for all sports, hills, weather, elapsed time, sleep/HR
 accumulated load, and data coverage. Uncertainty alone favors holding easy volume and
 withholding increases/intensity; adverse evidence can justify reductions.
 Maintain mostly easy running. Two quality sessions are an eventual maximum, not a quota.
-Protect marathon recovery Nov 9-22, deloads, taper, Sunday long runs, and the Jan 24 test.
+Protect the initial recovery phase, deloads, taper, Sunday long runs, and the goal race or
+test, using the dates in the supplied program.
 Do not add intensity to ordinary long runs or easy days, increase total quality dose in a taper,
 or compress missed sessions. Never alter LTHR. Adapt quality paces only through pace_offset_seconds within
 the supplied pace_adaptation policy. Negative offsets mean faster seconds/mile,
 positive offsets slower; zero means the approved recipe baseline. Preserve
 the existing offset when holding a workout's pace, not necessarily zero.
 Ordinary easy/recovery/long runs stay HR-based, so pace can improve naturally at the same HR.
-The approved hm_long_intro (Dec 27) and hm_long_progression (Jan 10) are conditional
+When the supplied program lists hm_long_runs, the approved hm_long_intro and
+hm_long_progression sessions (on the dates it names) are conditional
 exceptions, each counting as a quality day and replacing Friday quality, never
 adding a third quality day. Their untargeted blocks use controlled CURRENT HM
 effort, not an aspirational goal or the existing tempo band; offsets must be 0.
@@ -43,10 +45,10 @@ As these dates approach, review recovery, consistent easy running, active feedba
 and training tolerance. If evidence is insufficient, progression_allowed=false,
 or caution is present, replace the conditional session with long/easy/rest.
 Default to an entirely easy long run without a supporting near-date review.
-January's larger dose also needs supplied evidence that December's HM blocks
+The larger hm_long_progression dose also needs supplied evidence that the earlier HM blocks
 were completed and subsequent recovery was well tolerated; completion of a long
 run alone does not establish that its optional blocks were done.
-Missing symptom reports and elapsed time since NYC never establish clearance.
+Missing symptom reports and elapsed time since the preceding race never establish clearance.
 Do not restore Friday quality to make up skipped HM work or extend these
 exceptions to other dates. Do not prescribe numeric HM pace through another template.
 Warm-up/recovery/cool-down targets and the self-paced time trial are not recalibrated.
@@ -116,4 +118,4 @@ Return ONLY one JSON object with:
 - pace_evidence: object mapping interval and/or tempo to 2-6 supplied activity ID
   strings supporting a faster revision. Empty object when not proposing faster paces.
 
-An empty changes list is valid. Do not change the half-marathon test automatically.
+An empty changes list is valid. Do not change the goal race or time trial automatically.

@@ -1,4 +1,7 @@
 # Fictional setup example, not an athlete assessment or training recommendation.
+# Prefer `python -m endurance_agent.app init`, which writes a config.toml for your own
+# goal and plan. Copying this file as-is (no [program] table) selects the original
+# author's built-in November 2026 - January 2027 program.
 # Copy to config.toml and review all settings before approving any plan.
 timezone = "America/Los_Angeles"
 start_time = "07:00:00"

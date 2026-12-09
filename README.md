@@ -26,17 +26,18 @@ request an immediate review. The workflow runs on your own PC; GitHub hosting
 is for the source code, not an always-on cloud service.
 
 **Current scope:** running-focused coaching with optional easy cycling, not a
-general triathlon planner. The built-in training block is November 9, 2026
-through January 24, 2027, ending in a solo half-marathon time trial. Dates,
-recovery phases, workout recipes, baseline pace bands, and parts of the
-program narrative are currently implemented in code. This is a working
-single-program project, not a universal plan generator.
+general triathlon planner. Run `init` to answer a short questionnaire and get a
+conservative **5K, 10K, or half-marathon** program of **8-24 weeks** built around
+your goal date, experience, weekly mileage, and a recent race result. Marathon
+programs, triathlon, and non-Sunday race days are not supported. If you do not
+run `init`, the project falls back to the original author's built-in program
+(November 9, 2026 to January 24, 2027, ending in a half-marathon time trial),
+which exists so the author's running setup keeps working unchanged.
 
-> **Heads up:** the built-in plan was written for one specific athlete
-> (post-marathon recovery, then a half-marathon time trial) and has no
-> questionnaire. `build-plan` will generate *that* plan, not one for you.
-> Read [Before you start: make the plan yours](#before-you-start-make-the-plan-yours)
-> before approving or publishing anything.
+> **Heads up:** without a `[program]` section in `config.toml`, `build-plan`
+> produces *the author's* plan, not one for you. Run
+> [`init`](#2-create-your-private-configuration) first. Generated plans are
+> starting hypotheses, not medical advice, and need your review before approval.
 
 **No credentials or real athlete configuration are required in Git.** Your
 configuration, personal plan, Garmin sessions, and coaching database stay local.
@@ -98,46 +99,60 @@ The scheduling scripts require Windows **Pacific Time (US & Canada)**. Python
 uses `America/Los_Angeles`, following daylight saving automatically. Changing
 only the TOML timezone does not change the PowerShell scheduling/window guards.
 
-## Before you start: make the plan yours
+## How your plan is built
 
-`config.toml` holds your athlete numbers and safety ceilings, but the **shape of
-the training block is code**, written for the original author. Running
-`build-plan` without changing it produces the author's November 9, 2026 to
-January 24, 2027 plan, including their pace bands. Unless you are in that exact
-situation, do not approve or publish it unchanged.
+`init` asks about you and writes a private `config.toml` with a `[program]`
+section. `build-plan` then generates the plan from it. Nothing is guessed from
+other sources, and every value is visible and editable in `config.toml`.
 
-**Decide these first** (a coach, or your own judgment, should answer them; the
-software does not ask):
-
-| Question | Why it matters |
+| You tell `init` | It is used for |
 |---|---|
-| Goal race/event, distance, and date | Sets the plan's end date, final workout, and taper |
-| Weeks available before the goal | The block is fixed-length; yours may need more or fewer weeks |
-| Current weekly mileage and recent peak | Sets mileage ceilings and the starting volume |
-| Running experience and recent races | Sets quality volume and baseline pace bands |
-| Days per week you can run, and long-run day | Sets running days and the Sunday long-run rule |
-| Recent injury or race (recovery needs) | Sets any initial recovery phase |
-| LTHR and max/resting HR | Sets easy/recovery HR bands |
+| Goal (5K, 10K, half) and race date (a Sunday) | The final self-paced race/time-trial workout and program length |
+| Start date (a Monday) | Week 1; the program must be 8-24 whole weeks |
+| Years running | One quality session per week if under a year, otherwise up to two |
+| Average weekly miles, 6-month peak, longest recent run | Starting volume, weekly ceiling, and long-run ceiling |
+| Days per week you can run (3-6) | Run days; refused if your mileage cannot realistically support them |
+| Easy-only weeks needed first (0-3) | An initial recovery phase with no quality, e.g. after a race or injury |
+| A recent maximal race or time trial | Quality pace bands (see below) |
+| Age, max/resting HR, lactate-threshold HR, load model | Easy/recovery HR bands and the training-load metrics |
 
-**Config only** (`config.toml`): `[athlete]` values, `marathon_date` (keep it
-consistent with the code below), `[limits]`, `[metrics]`, start time, timezone.
+How the plan is shaped (all of it is checked by the same guards as the
+author's plan before anything can be published):
 
-**Code changes required to change the program itself:**
+- **Volume** starts at your recent weekly mileage and grows about 8% per week,
+  never above your weekly ceiling (default: 110% of your recent peak).
+- **Every fourth build week is a cutback** (about 80% of the previous build week),
+  the **last two weeks are a taper**, and the race is on the final Sunday.
+  Cutback and taper weeks are protected from automatic increases.
+- **Sunday is the long run**; easy and recovery days are heart-rate based.
+  Quality sessions are Wednesday and, for experienced runners, Friday, always at
+  least 48 hours apart. Session size is capped relative to the week's mileage.
+- **Quality paces** come from your race result: it is converted to a 5K-equivalent
+  pace with Riegel's formula (exponent 1.06) and each workout type sits a fixed
+  number of seconds per mile off that pace (see `PACE_OFFSETS` in
+  [planner.py](endurance_agent/planner.py)). The bands are written to
+  `[program.pace_bands]` in `config.toml`, so you can edit them. This is an estimate,
+  not a measurement; the coach can only speed up targets within the
+  [pace safeguards](#how-paces-adapt).
+- **Warnings:** `init` cautions you if your mileage is low for the goal, your
+  race result is more than 12 weeks old, or your timezone is not Pacific.
 
-| What | Where |
-|---|---|
-| Block start/end dates, recovery-phase end, conditional long-run dates | `START`, `END`, `RECOVERY_END`, `HM_LONG_RECIPES` in [training.py](endurance_agent/training.py) |
-| Week-by-week mileage and workout types | The weekly table inside `initial_plan` in [training.py](endurance_agent/training.py) |
-| Baseline pace bands (sec/mile) | `PACE_BANDS` in [training.py](endurance_agent/training.py) |
-| Date-specific freeze/protection windows | Hard-coded date checks in [training.py](endurance_agent/training.py) (search for `2026-12-14` and `2027-01-11`) |
-| Program narrative given to the AI agents | The `program` block in [app.py](endurance_agent/app.py) and the [agent instructions](.github/agents/) |
-| Tests that assert the dates above | [tests](tests/) |
+What is deliberately **not** generated: marathon programs, goal times, the
+author's conditional half-marathon-effort long runs, and cycling. Treat the
+result as a starting point and have a coach or experienced runner sanity-check
+it, particularly if you are new to running, returning from injury, or have any
+medical condition.
 
-Update all of them together, run the tests, and review rendered prescriptions
-before approval. Wrong pace bands or dates are the most likely way to get a
-plan that is unsuitable for you. If you would rather have a guided setup that
-asks about your goal, experience, and plan length, open an issue; it is not
-built yet.
+### Changing the program later
+
+Before you publish, edit `[program]`, `[program.pace_bands]`, or `[limits]` in
+`config.toml`, delete `training-plan.json`, and run `build-plan` again
+(`build-plan` refuses to overwrite an existing draft). Any change to the plan or
+configuration changes the approval hash, so you must review and approve again.
+
+After publishing, the calendar and your local `state\` belong to that plan.
+Changing the program then is not supported; use a fresh checkout and state
+directory (and a separate Intervals calendar range) for a new program.
 
 ## Getting started
 
@@ -159,15 +174,40 @@ do not disable organization policy.
 
 ### 2. Create your private configuration
 
-**Fresh checkout only:** copy the fictional example without overwriting an
-existing configuration:
+**Recommended: answer the setup questions.** From the project folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m endurance_agent.app init
+```
+
+`init` asks about your goal, experience, current mileage, a recent race, and
+heart rate, shows a week-by-week preview, and asks before writing `config.toml`.
+It never overwrites an existing `config.toml`, and writes nothing if any answer
+is invalid or unsupported. See [How your plan is built](#how-your-plan-is-built)
+for what each answer controls.
+
+For repeatable or scripted setup, copy
+[examples/init-answers.json](examples/init-answers.json), edit it (the dates
+must match your own goal; the race result must be in the past), and run:
+
+```powershell
+.\.venv\Scripts\python.exe -m endurance_agent.app init --answers .\my-answers.json
+```
+
+That file may also set the `weekly_miles` and `long_run_miles` ceilings. The
+interactive prompts use computed defaults for those two; edit `[limits]` in
+`config.toml` afterward to change them.
+
+**Alternative (the author's built-in program):** copy the fictional example
+without overwriting an existing configuration. With no `[program]` section this
+generates the author's November 2026 to January 2027 plan.
 
 ```powershell
 if (Test-Path .\config.toml) { throw 'Keep your existing config.toml; review it instead.' }
 Copy-Item .\config.example.toml .\config.toml
 ```
 
-Edit your local configuration before approving anything:
+Either way, review your local configuration before approving anything:
 
 - Athlete information, lactate-threshold HR, and performance evidence.
 - Mileage/session limits, optional cycling, and workout start time.
@@ -178,13 +218,9 @@ Optional overrides belong in local, ignored `config.local.toml`. Nested tables
 override corresponding keys. Do not put credentials in either configuration
 file. The example is not an assessment of your fitness or a safe prescription.
 
-**Important:** changing configuration does not directly recalibrate the baseline
-quality pace bands or move the training block. The coach can subsequently adapt
-quality targets within the [pace safeguards](#how-paces-adapt). Review
-[training.py](endurance_agent/training.py), the program context in
-[app.py](endurance_agent/app.py), and the [agents](.github/agents/) before
-adapting this project to another athlete or event. Relevant code changes need
-tests; rendered prescriptions/configuration changes require renewed approval.
+**Important:** the coach can adapt quality targets after publication only within
+the [pace safeguards](#how-paces-adapt). Changing configuration after approval
+requires renewed approval.
 
 ### 3. Authenticate Copilot and Garmin
 
@@ -231,9 +267,13 @@ notifications and check Focus/Do Not Disturb settings.
 
 ### 5. Generate and review an unpublished draft
 
-**Stop first:** if you have not adapted the program as described in
-[Before you start](#before-you-start-make-the-plan-yours), the draft below is the
-original author's plan.
+**Check first:** `doctor` prints which program is active. If it says "built-in
+author program", you have not run `init` and the draft below will be the
+author's plan, not yours.
+
+```powershell
+.\scripts\Run-Coach.ps1 -Command doctor
+```
 
 For a fresh checkout without a plan:
 
@@ -242,9 +282,10 @@ For a fresh checkout without a plan:
 .\scripts\Run-Coach.ps1 -Command plan
 ```
 
-`build-plan` creates local, ignored `training-plan.json` for the fixed built-in
-block and refuses to overwrite an existing file. `plan` validates it and prints
-weekly totals plus the approval SHA256; it does not generate a Markdown plan.
+`build-plan` creates local, ignored `training-plan.json` from your `[program]`
+(or the built-in program if none) and refuses to overwrite an existing file.
+`plan` validates it and prints weekly totals plus the approval SHA256; it does
+not generate a Markdown plan.
 Inspect the JSON and the actual rendered prescriptions before approving.
 For a description preview without publishing:
 
@@ -260,8 +301,8 @@ During the daytime polling window, fetch evidence and check local state:
 ```
 
 An unapproved poll can read, analyze, notify, and store draft recommendations,
-but **cannot upload workouts**. First backfill can take longer. The bundled
-dates and provisional pace recipes are not automatically appropriate for you.
+but **cannot upload workouts**. First backfill can take longer. Generated and
+built-in paces are provisional; review them before approving.
 
 ### 6. Explicitly approve, then publish
 
@@ -285,7 +326,7 @@ running LTHR with your reviewed local configuration yourself. This setup does
 not automatically change your Intervals LTHR or Garmin watch zones. Cycling
 targets are percentages of FTP.
 
-The approved December 27 and January 10 long-run exceptions contain optional
+**Built-in author program only:** the December 27 and January 10 long-run exceptions contain optional
 HM-effort blocks, not numeric goal-pace targets. They count toward the two-quality-day
 limit and replace Friday quality; weekly mileage is unchanged. Default to an
 entirely easy run without a supporting near-date recovery review. January's
@@ -456,8 +497,8 @@ can substantially overestimate recreational runners' marathon performance.
 - Configurable ceilings cover weekly mileage, running days, weekday/quality
   distance, long-run distance, quality frequency, and separation. No planned
   running doubles. Completed Garmin mileage counts toward remaining weekly load.
-- The built-in block protects initial recovery, deloads, taper, Sunday long runs,
-  and the final time trial. Upcoming 24-hour changes are limited to same-day
+- The program protects its initial recovery phase, deloads/cutbacks, taper, Sunday
+  long runs, and the final race or time trial. Upcoming 24-hour changes are limited to same-day
   reductions/cancellations. Automatic per-workout increases are capped.
 - Progression requires recent running evidence, no recent analyst caution, and
   sufficient recent HRV/sleep coverage. This is a conservative automation
@@ -629,14 +670,19 @@ uv sync --locked
 Tests cover plan totals/rendered distances, limits, recovery/freeze behavior,
 approval, actual-plus-planned load, manual calendar protection, retries,
 notification persistence/quiet hours, agent output/evidence contracts, privacy,
-adaptive paces/evidence/cooldowns/retries, and bot command authorization/feedback.
+adaptive paces/evidence/cooldowns/retries, bot command authorization/feedback,
+and the guided setup and generated plans (a golden check keeps the original
+author's plan byte-for-byte unchanged, so existing approvals stay valid).
 They do not prove live Garmin/API access,
 Intervals parsing, watch sync, or phone delivery; verify those separately.
 
 | Location | Responsibility |
 |---|---|
 | [app.py](endurance_agent/app.py) | CLI, evidence context, orchestration, approval |
-| [training.py](endurance_agent/training.py) | Plan generation, recipes, validation |
+| [program.py](endurance_agent/program.py) | Program definition: dates, pace bands, guard windows; the built-in author program |
+| [planner.py](endurance_agent/planner.py) | Conservative plan generator for configured programs |
+| [onboarding.py](endurance_agent/onboarding.py) | `init` questionnaire and `config.toml` writer |
+| [training.py](endurance_agent/training.py) | Recipes, rendering, validation, the built-in plan |
 | [integrations.py](endurance_agent/integrations.py) | Garmin, Intervals, Discord webhook, Copilot |
 | [calendar.py](endurance_agent/calendar.py) | Calendar ownership, protection, reconciliation |
 | [storage.py](endurance_agent/storage.py) | SQLite state, audit, outbox, locking |

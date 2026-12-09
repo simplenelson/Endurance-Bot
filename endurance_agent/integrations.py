@@ -287,11 +287,12 @@ def fetch_recovery(
 
 
 class Intervals:
-    def __init__(self) -> None:
+    def __init__(self, window: tuple[str, str] = ("2026-10-01", "2027-03-01")) -> None:
         athlete = os.environ.get("INTERVALS_ATHLETE_ID", "")
         key = os.environ.get("INTERVALS_API_KEY", "")
         if not re.fullmatch(r"i?\d+", athlete) or not key:
             raise IntegrationError("Configure local Intervals athlete ID and API key")
+        self.window = window
         self.base = f"https://intervals.icu/api/v1/athlete/{athlete}/events"
         self.auth = ("API_KEY", key)
 
@@ -314,7 +315,7 @@ class Intervals:
             raise IntegrationError("Intervals returned invalid JSON") from None
 
     def events(self) -> list[dict[str, Any]]:
-        result = self.request("GET", params={"oldest": "2026-10-01", "newest": "2027-03-01"})
+        result = self.request("GET", params={"oldest": self.window[0], "newest": self.window[1]})
         if not isinstance(result, list):
             raise IntegrationError("Intervals calendar listing schema changed")
         return result

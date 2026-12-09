@@ -268,7 +268,7 @@ class BotService:
         _, draft = read_plan(self.root, config)
         context = build_context(
             store.get("activities", {}), store.get("recovery", {}),
-            current_plan(store, draft), config, now, baseline_plan=draft,
+            current_plan(store, draft, config), config, now, baseline_plan=draft,
         )
         add_user_context(store, context, now)
         context.update({

@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .integrations import IntegrationError
+from .program import program_for
 from .storage import Store
 from .training import Workout, apply_changes, digest, validate_plan, validate_remaining_load
 
@@ -42,6 +43,7 @@ def sync_calendar(
         validate_remaining_load(effective, store.get("activities", {}), config, now)
         plan = effective
     events = client.events()
+    program = program_for(config)
     by_id = {str(event["id"]): event for event in events}
     mappings = store.get("calendar_mappings", {})
     own_ids = {str(mapping["remote_id"]) for mapping in mappings.values()}
@@ -64,7 +66,7 @@ def sync_calendar(
         if (
             str(event["id"]) not in own_ids and event.get("type") == "Run" and
             event.get("category") in {"WORKOUT", "RACE_A", "RACE_B", "RACE_C"} and
-            now.date().isoformat() <= event.get("start_date_local", "")[:10] <= "2027-01-24" and
+            now.date().isoformat() <= event.get("start_date_local", "")[:10] <= program.end.isoformat() and
             not str(event.get("external_id", "")).startswith("endurance-agent-")
         ):
             safe = False
@@ -131,10 +133,10 @@ def sync_calendar(
         )
         if not write or start <= now:
             continue
-        if mapping and mapping.get("workout") and Workout.parse(mapping["workout"]) != workout:
+        if mapping and mapping.get("workout") and Workout.parse(mapping["workout"], program) != workout:
             # Recheck the freeze when retrying a previously interrupted publication.
             apply_changes(
-                [Workout.parse(mapping["workout"])], [asdict(workout)], config, now,
+                [Workout.parse(mapping["workout"], program)], [asdict(workout)], config, now,
                 set(), True,
             )
         if workout.template == "rest":
