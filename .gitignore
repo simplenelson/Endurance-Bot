@@ -1,0 +1,56 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.env.*
+!.env.example
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.log.*
+state/
+logs/
+backups/
+*.bak
+*.backup
+
+# Personal settings and plans stay on this computer.
+/config.toml
+config.local.toml
+/training-plan.json
+/TRAINING-PLAN.md
+
+# Credentials, Garmin sessions, and local AI sessions must not be published.
+.garminconnect/
+.garth/
+.copilot/
+.secrets/
+secrets/
+garmin_tokens/
+garmin-tokens/
+oauth1_token.json
+oauth2_token.json
+tokens.json
+credentials.json
+credentials.xml
+*secrets*.xml
+*.clixml
+*.pem
+*.key
+*.p12
+*.pfx
+*.fit
+*.tcx
+*.gpx
+*.har
+
+# Local Windows/macOS metadata.
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Legacy personal script formerly contained credentials. Do not commit it.
+pfitz_to_intervals_1.py

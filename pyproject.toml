@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "endurance-agent"
+version = "0.1.0"
+description = "Locally scheduled, guarded Garmin-to-Intervals running coaching"
+requires-python = ">=3.11"
+dependencies = [
+    "discord.py>=2.6,<3",
+    "garmin-workouts-mcp @ git+https://github.com/brunosantos/garmin-workouts-mcp.git@753b72581fdb5a80c105c8c52acaf568b1aa60d7",
+    "mcp>=1.23,<2",
+    "tzdata>=2025.2",
+]
+
+[project.scripts]
+endurance-agent = "endurance_agent.app:main"
+
+[tool.setuptools.packages.find]
+include = ["endurance_agent*"]

@@ -1,0 +1,48 @@
+# Fictional setup example, not an athlete assessment or training recommendation.
+# Copy to config.toml and review all settings before approving any plan.
+timezone = "America/Los_Angeles"
+start_time = "07:00:00"
+summary_hour = 20
+quiet_start = 22
+quiet_end = 7
+history_days = 730
+detail_days = 60
+recovery_days = 60
+agent_timeout_seconds = 240
+copilot_command = "copilot"
+# Empty means use your configured Copilot model.
+model = ""
+state_directory = "state"
+plan_file = "training-plan.json"
+
+[athlete]
+age = 35
+lthr_bpm = 160
+max_hr_estimate = 190
+resting_hr_reported = 60
+five_mile_seconds = 2700
+half_marathon_pb_seconds = 7200
+# Must be consistent with the training block currently implemented in code.
+marathon_date = "2026-11-01"
+subjective_checkins = false
+
+[limits]
+weekly_miles = 45
+running_days = 6
+weekday_miles = 6
+quality_miles = 6
+long_run_miles = 14
+quality_separation_hours = 48
+quality_sessions = 2
+# An automation ceiling, not a validated injury-prevention rule.
+increase_per_workout_miles = 1
+cycling_minutes = 45
+
+[metrics]
+# Select explicitly: male (0.64, 1.92), female (0.86, 1.67), or hrr_minutes.
+# No sex-specific coefficient is inferred from athlete information.
+trimp_model = "hrr_minutes"
+# Fictional maximal-effort example; replace or remove before using projections.
+race_results = [
+    { day = "2026-08-01", distance_meters = 5000, seconds = 1500 },
+]
